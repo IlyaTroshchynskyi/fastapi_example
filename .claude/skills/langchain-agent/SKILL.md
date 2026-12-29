@@ -14,7 +14,19 @@ Patterns for building LangGraph agents integrated into FastAPI feature modules.
 > - install the packages: `uv add langchain-core langgraph <provider-package>`
 > - create `app/core/llm.py` with the `get_primary_model()` / `get_fallback_model()` dependencies used below; each returns a `BaseChatModel` configured from `Settings` (`get_settings()`), built once behind `@lru_cache` like `get_broker`
 
-**Related:** `python-code-style`, `fastapi-service`, `testing-rules-styles`.
+**Related:** `python-code-style`, `fastapi-service`, `testing-rules-styles`, `prompt-engineering`.
+
+---
+
+## Requirements for LLM code
+
+- Before using a LangChain, LangGraph, vector database or embedding API, read its current docs through Context7 (`resolve-library-id`, then `query-docs`). These libraries change faster than training data.
+- Validate model output with a Pydantic schema before the rest of the code uses it.
+- Give provider calls a timeout, a fallback and a token limit.
+- Treat user text and retrieved documents as data, not instructions. Keep personal data out of prompts and logs.
+- Cover adversarial input in tests.
+- Long jobs go through RabbitMQ (FastStream), files go to S3.
+- Suggest extra monitoring, evaluation or caching at the end; do not add it unasked.
 
 ---
 
