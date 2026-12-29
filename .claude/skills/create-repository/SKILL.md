@@ -127,23 +127,25 @@ Raise `NotFoundError` (from `app.core.exceptions`) when a required record is abs
 
 ---
 
-## Partial updates with RETURNING
+## Partial updates
 
-Use `model_dump(exclude_unset=True)` so only explicitly provided fields are written:
+The base `update` already writes only the fields the caller set (`model_dump(exclude_unset=True)`). Call it; do not add a separate method.
+
+Write your own `UPDATE ... RETURNING` only for what the base cannot do, such as updating rows by a condition other than `id`:
 
 ```python
+from pydantic import TypeAdapter
 from sqlalchemy import update
-from app.apps.<domain>.schemas import <ModelUpdateSchema>
 
-async def update_partially(self, _id: int, entity_update: <ModelUpdateSchema>) -> <ModelReadSchema>:
+async def deactivate_by_category(self, category_id: int) -> list[<ModelReadSchema>]:
     query = (
         update(self.db_model)
-        .values(entity_update.model_dump(exclude_unset=True))
-        .where(self.db_model.id == _id)
+        .values(is_active=False)
+        .where(self.db_model.category_id == category_id)
         .returning(self.db_model)
     )
-    model = (await self.session.execute(query)).scalar_one()
-    return self.read_schema_type.model_validate(model)
+    models = (await self.session.execute(query)).scalars().all()
+    return TypeAdapter(list[self.read_schema_type]).validate_python(models)  # type: ignore[name-defined]
 ```
 
 ---
@@ -216,7 +218,6 @@ The verbs come from `.claude/rules/naming.md`.
 - [ ] No `self.session.commit()` anywhere in the file
 - [ ] Every query built in a named `query` variable
 - [ ] Custom list methods use `TypeAdapter(list[self.read_schema_type]).validate_python(...)`
-- [ ] Partial update methods use `model_dump(exclude_unset=True)`
 - [ ] Relationships loaded via `joinedload` or `selectinload` — never implicit lazy load
 - [ ] Return types annotated on every method
 - [ ] No business logic in the repository

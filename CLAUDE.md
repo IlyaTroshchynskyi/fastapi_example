@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
+The tools live in the project virtualenv. Unless it is active, prefix every `make` and `pytest` command with `uv run`: `uv run make lint`, `uv run pytest tests/api/test_users.py::TestCreateUsers::test_user_registered`.
+
 ```bash
 uv sync --all-groups          # install all dependencies
 docker compose up -d          # start Postgres (5436), test Postgres (5437), RabbitMQ (5672)
@@ -26,46 +28,30 @@ Tests expect Postgres on `localhost:5437`, RabbitMQ on `localhost:5672`, and spi
 
 ## Architecture
 
-### Module layout
+Features live in `app/apps/<domain>/`, shared code in `app/core/`. Copy the shape from `app/apps/genres/` (plain CRUD) or `app/apps/users/` (with a use case). The rules for each layer are in the `fastapi-service` and `create-repository` skills.
 
-Each feature lives under `app/apps/<domain>/` and follows a strict layered structure:
+- A route that coordinates several services goes through `use_cases/` (create a user, send an email, publish a message). Otherwise it calls the service directly.
+- Settings come from the `get_settings()` dependency; never read `.env` directly.
+- Services raise the domain exceptions from `app/core/exceptions.py`, and routes turn them into `HTTPException`. There is no global handler.
+- Routes get the broker from the `get_rabbit_broker` dependency.
+- RabbitMQ consumers live in `app/apps/consumers/` and are registered in `app/main.py` as routers.
 
-```
-routes.py        → FastAPI router; converts HTTP ↔ service/use-case calls; raises HTTPException
-schemas.py       → Pydantic v2 request/response models
-models.py        → SQLAlchemy ORM model (inherits MixinsBase)
-repository.py    → DB access (inherits BaseRepositoryImpl or its Protocol)
-services/        → Business logic; orchestrates repository calls
-use_cases/       → Complex cross-service workflows (e.g. RegisterUserUseCase)
-```
+## Tests
 
-Use cases are used when a route needs to coordinate multiple services (e.g. create user + send email + publish MQ message). For simpler routes, service is called directly from the route.
+The patterns are in the `testing-rules-styles` skill.
 
-### Shared infrastructure (`app/core/`)
+- Tests use the real Postgres on port 5437: never mock the database. Alembic migrates it up and down once per session, and the `session` fixture rolls back every test.
+- `mock_broker` replaces RabbitMQ; S3 is a real MinIO container.
+- Inherit `TestBaseDBClass`, `TestBaseClientClass` or `TestBaseClientDBClass` from `tests/conftest.py`.
+- `tests/factory_models/factories.py` builds objects in memory, `tests/factory_helpers/factories_creators.py` inserts rows.
+- Assert both the status code and the body of error responses.
 
-| File/Package | Purpose |
-|---|---|
-| `database.py` | `MixinsBase` (id, created_at, updated_at), async engine/session factory, `get_session` dependency, `get_alembic_config` |
-| `repositories/base_repository.py` | `BaseRepositoryImpl` generic CRUD + `BaseRepositoryProtocol` for typing |
-| `config.py` | `Settings` (pydantic-settings); use `get_settings()` dependency, never read `.env` directly |
-| `exceptions.py` | Domain exceptions (`NotFoundError`, `AlreadyExistError`); routes convert these to HTTPException |
-| `infrastructure/brokers/` | RabbitMQ broker via FastStream; use `get_rabbit_broker` dependency |
-| `services/s3_storage.py` | aiobotocore S3 client wrappers |
-| `services/ses.py` | SES email sender |
-| `enums.py` | All project-wide enums (use `StrEnum`) |
+## How much to check
 
-### Message consumers
-
-FastStream RabbitMQ consumers live under `app/apps/consumers/` and are registered as FastAPI routers in `main.py`. Exchange and queue definitions are in `exchanges.py` / `queues.py`.
-
-### Testing patterns
-
-- **No DB mocking** — tests hit a real Postgres (localhost:5437); schema is migrated up/down per session via Alembic in `conftest.py`.
-- **Transaction rollback per test** — the `session` fixture wraps each test in a transaction that is rolled back, keeping tests isolated.
-- **Test base classes** in `conftest.py`: `TestBaseDBClass`, `TestBaseClientClass`, `TestBaseClientDBClass` — inherit the appropriate one.
-- **Factories** live in `tests/factory_helpers/`; use `factory_creators`, `factory_getters`, `factory_updaters` helpers.
-- **Broker is mocked** via `mock_broker` fixture (`AsyncMock(spec=RabbitBroker)`); S3 uses a real MinIO Testcontainer.
-- Assert both status code and response body on error responses.
+- Run the tests for what you changed, once. Run the whole suite (`uv run make test`) once, at the very end.
+- Do not benchmark, compare old and new behaviour, or rerun tests that passed unless I ask.
+- Do what I asked. If you notice something else worth doing, list it at the end and leave it alone.
+- If a bug is hard to reproduce or the change is risky, such as a data migration, check as much as it takes.
 
 ## Code conventions
 
@@ -74,7 +60,7 @@ FastStream RabbitMQ consumers live under `app/apps/consumers/` and are registere
 - Pydantic v2: `ConfigDict`, `model_config` after fields. Optional fields: `field: str | None = Field(default=None)`. Required constrained fields: `field: str = Field(max_length=64)`. Never use `...` as a positional default. Use `| None` not `Optional`.
 - `list[T]` not `List[T]` in type hints.
 - `String(n)` column lengths must be a multiple of 2.
-- No global values; use FastAPI dependency injection everywhere.
+- No module-level clients, connections or other shared mutable state: create them in an `@lru_cache` factory and inject it with `Depends`, so tests can override them. Module-level constants are fine.
 - Protected methods at the end of the class.
 - f-strings for all string formatting.
 - Always validate payload data and filters; ask if scope is unclear.

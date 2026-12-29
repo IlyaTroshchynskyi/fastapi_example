@@ -5,7 +5,7 @@ description: Use when writing or reviewing tests in this codebase. Covers API-le
 
 # Testing
 
-**Canonical reference:** `tests/api/test_genres.py` and `tests/api/test_users.py`.
+**Examples of structure and naming:** `tests/api/test_genres.py` and `tests/api/test_users.py`. In `test_genres.py`, `test_created_genre_returned` and `test_genre_renamed` still compare a single field: follow the Assertions section below, not them.
 
 ---
 

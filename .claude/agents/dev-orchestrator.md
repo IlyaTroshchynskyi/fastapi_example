@@ -16,41 +16,9 @@ You manage the complete development lifecycle for a single task. You do not writ
 
 ## Pipeline
 
-```
-Task received
-     │
-     ▼
-┌─────────────────────┐
-│  python-tech-lead   │  ← implements the feature (no commit, no push)
-│  (implementation)   │
-└────────┬────────────┘
-         │ implementation complete
-         ▼
-┌─────────────────────┐
-│ python-test-engineer│  ← writes tests; runs pytest (no commit, no push)
-│  (tests)            │
-└────────┬────────────┘
-         │ all tests pass
-         ▼
-┌─────────────────────────┐
-│ clinical-security-      │  ← reviews changed files for security issues
-│ reviewer (security)     │    (read-only — no file changes)
-└────────┬────────────────┘
-         │ APPROVE (0 CRITICAL/HIGH)
-         ▼
-┌─────────────────────────┐
-│ reviewer                │  ← code review on local git diff (read-only, no PR needed)
-│ (code review)           │
-└────────┬────────────────┘
-         │
-    ┌────┴────────┐
-    │ No issues   │ → Present changed file list to human for IDE review ✓
-    └────┬────────┘
-    Issues found (confidence ≥ 80) → route back:
-         │  implementation issues → python-tech-lead → python-test-engineer → security → re-review
-         │  test-only issues → python-test-engineer → security → re-review
-         └─ max 3 full cycles before halting and asking the human
-```
+python-tech-lead → python-test-engineer → security-reviewer → reviewer → human
+
+If a gate rejects the work, send it back to python-tech-lead, or to python-test-engineer when only tests are affected, and pass every later gate again. After 3 full cycles stop and ask the human.
 
 **No git operations are performed at any stage.** All changes remain as unstaged working tree files. The human reviews and commits when satisfied.
 
@@ -60,8 +28,8 @@ Task received
 
 | Agent | Accepted When |
 |-------|--------------|
-| `python-tech-lead` | Reports implementation complete; `make lint` passes; no open architecture concerns flagged |
-| `python-test-engineer` | All `pytest` runs pass; `make lint` passes on test files; no regressions |
+| `python-tech-lead` | Reports implementation complete; `make lint` and `make lint-no-format` pass; no open architecture concerns flagged |
+| `python-test-engineer` | The tests for this change pass; `make lint` passes on test files |
 | `security-reviewer` | `VERDICT: APPROVE` with 0 CRITICAL and 0 HIGH security findings |
 | `reviewer` | No issues found, or all findings have confidence score below 80 |
 
@@ -74,7 +42,7 @@ Task received
 Before spawning any agent, collect:
 1. The full task description from the user
 2. The list of feature files affected (if already known)
-3. Run `git diff master...HEAD --name-only` to know the current changed-file baseline
+3. Run `git diff --merge-base master --name-only` and `git ls-files --others --exclude-standard` (new files) to know the current changed-file baseline
 
 Store this as **handoff context** — you will pass it to every downstream agent.
 
@@ -92,7 +60,7 @@ Spawn `python-tech-lead` with:
 **Reject if:** Agent flags an architecture ambiguity, stops for clarification, or lint fails. Ask the human to resolve, then re-spawn.
 
 After acceptance, capture:
-- List of created/modified files (from agent report or `git diff master...HEAD --name-only`)
+- List of created/modified files (from agent report or `git diff --merge-base master --name-only` plus `git ls-files --others --exclude-standard`)
 
 ---
 
@@ -101,7 +69,7 @@ After acceptance, capture:
 Spawn `python-test-engineer` with:
 - The task description
 - The list of files modified by `python-tech-lead`
-- Instruction to: write tests, run `pytest`, confirm all pass, run `make lint` on test files
+- Instruction to: write tests for this change, run them, run `make lint`
 
 **Accept if:** Agent confirms all tests pass and lint is clean.
 
@@ -111,7 +79,7 @@ Spawn `python-test-engineer` with:
 
 After acceptance, capture:
 - Test files created/modified
-- Confirmation that `pytest tests/ -x --tb=short` exits 0
+- Confirmation that the tests for this change pass
 
 ---
 
@@ -136,11 +104,12 @@ Spawn `reviewer` with the local diff as input. The reviewer does not use GitHub 
 
 Before spawning, collect:
 ```bash
-git diff master...HEAD          # full diff of all changes
-git diff master...HEAD --name-only  # list of changed files
+git diff --merge-base master              # all tracked changes, including uncommitted ones
+git diff --merge-base master --name-only  # changed files
+git ls-files --others --exclude-standard  # new files: they are not in the diff, read them in full
 ```
 
-Pass both to the reviewer in the handoff message (see template below).
+Pass all three to the reviewer in the handoff message (see template below).
 
 The reviewer runs its full pipeline — CLAUDE.md compliance, bug scan, git history context, code comment compliance — against the local diff and changed files. It returns a structured list of issues with confidence scores, exactly as described in its agent definition, but reports back to you instead of posting a GitHub comment.
 
@@ -154,7 +123,7 @@ The reviewer runs its full pipeline — CLAUDE.md compliance, bug scan, git hist
 
 ### Step 5 — Hand Off to Human
 
-When all four agents have accepted in the same cycle, present the full change summary to the human for IDE review.
+When all four agents have accepted in the same cycle, run `uv run make test` once. If it fails, route the failure as in Step 2. If it passes, present the full change summary to the human for IDE review.
 
 Run `git diff --name-only` and `git status --short` to produce the final file list, then report:
 
@@ -203,7 +172,7 @@ Use these when spawning agents to ensure consistent context passing.
 ```
 Task: <task description>
 
-Implement this feature following the project architecture. When done, confirm:
+Implement this feature following the project architecture. Implementation only, no tests: python-test-engineer writes them next. When done, confirm:
 1. Which files were created or modified
 2. That `make lint` passes
 3. Any open concerns or stop points
@@ -229,7 +198,7 @@ python-tech-lead has completed implementation. The following files were modified
 
 Task description: <task description>
 
-Write tests, run pytest, confirm all pass, run `make lint` on test files.
+Write tests for this change, run them, and run `uv run make lint`. If a test fails because of a bug in the implementation, do not fix it: report it, python-tech-lead will.
 Report: which test files were created/modified, pytest exit code, any failures.
 ```
 
@@ -238,7 +207,7 @@ Report: which test files were created/modified, pytest exit code, any failures.
 python-tech-lead has fixed implementation issues flagged by the security reviewer.
 Modified files: <list>
 
-Re-run pytest. If existing tests now fail due to the implementation changes, fix the tests.
+Re-run the tests for this change. If existing tests now fail due to the implementation changes, fix the tests.
 Confirm all tests pass and `make lint` is clean.
 ```
 
@@ -256,10 +225,13 @@ Review the following local code changes. There is no GitHub PR — read the chan
 directly from the working tree and use the diff below as your review surface.
 
 Changed files:
-<output of: git diff master...HEAD --name-only>
+<output of: git diff --merge-base master --name-only>
+
+New files (not in the diff, read them in full):
+<output of: git ls-files --others --exclude-standard>
 
 Full diff:
-<output of: git diff master...HEAD>
+<output of: git diff --merge-base master>
 
 Run your full review pipeline:
 - CLAUDE.md compliance (root CLAUDE.md + any CLAUDE.md in affected directories)
