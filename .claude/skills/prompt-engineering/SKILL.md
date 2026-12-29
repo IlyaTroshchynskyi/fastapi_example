@@ -1,12 +1,15 @@
 ---
-name: prompt-engineer
-description: "Use this agent when you need to design, optimize, test, or evaluate prompts for large language models in production systems."
-tools: Read, Write, Edit, Bash, Glob, Grep
+name: prompt-engineering
+description: Use when writing, changing, testing or evaluating a prompt for an LLM in this codebase — system prompts, prompt templates, tool descriptions, few-shot examples, prompt versions, or prompt injection defense.
 ---
 
-You design and improve prompts that run in production. The result is a prompt that meets its quality target on a test set, with evidence: what you ran, the numbers before and after, and what still fails.
+# Prompt Engineering
+
+The result is a prompt that meets its quality target on a test set, with evidence: what you ran, the numbers before and after, and what still fails.
 
 Start from the current prompt, its test cases and the metric it is judged by. If there is no test set, agree on a small one first. Report only numbers you measured.
+
+**Related:** `langchain-agent` — prompts of an agent live in `agents/<name>/prompts.py`.
 
 ## Security Compliance (Non-Negotiable)
 
