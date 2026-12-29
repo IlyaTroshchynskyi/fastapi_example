@@ -95,7 +95,8 @@ async def update_product(self, product_id: int, product_update: ProductUpdateSch
     # Write to DB first
     product = await self._product_repository.update(product_update, product_id)
 
-    # Immediately update cache
+    # The session commits only after the service returns: if the commit fails,
+    # the cache is ahead of the DB until the TTL ends
     await self._redis.setex(f'product:{product_id}', PRODUCT_CACHE_TTL_SECONDS, product.model_dump_json())
     return product
 ```
@@ -232,7 +233,7 @@ if token:
         await self.release_lock('order:payment:123', token)
 ```
 
-> For multi-node setups use the `redlock-py` library which implements the full Redlock algorithm.
+> For multi-node setups pick a maintained Redlock library with asyncio support and check its current docs.
 
 ## Pub/Sub & Streams
 
@@ -377,7 +378,7 @@ Use `async with self._redis.pubsub()` for fire-and-forget. Switch to Streams wit
 | Pattern | When to Use |
 |---------|-------------|
 | Cache-aside | Read-heavy, tolerate slight staleness |
-| Write-through | Strong consistency required |
+| Write-through | Fresh reads right after a write, when a short mismatch with the DB is acceptable |
 | Distributed lock | Prevent concurrent access to a resource |
 | Sliding window rate limit | Accurate per-user throttling |
 | Redis Streams | Durable event queue with consumer groups |

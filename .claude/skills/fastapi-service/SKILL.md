@@ -74,7 +74,7 @@ class <Domain>Service:
 Rules:
 - Method names follow `.claude/rules/naming.md`: `list_<domains>`, `get_<domain>_by_id` (raises `NotFoundError`), `find_<domain>_by_<field>` (may return `None`), `create_<domain>`, `update_<domain>`, `delete_<domain>`
 - Always `async`
-- Raise domain exceptions only (`NotFoundError`, `AlreadyExistError` from `app.core.exceptions`) — **never `HTTPException`**, never `from fastapi import ...`
+- Raise domain exceptions only (`NotFoundError`, `AlreadyExistError` from `app.core.exceptions`). The only FastAPI import in a service is `Depends`. `HTTPException`, `Request` and `Response` stay in routes, so the service works without HTTP
 - Return typed Pydantic schemas
 - Protected helpers at the bottom of the class
 
@@ -235,7 +235,7 @@ class <Domain>Model(MixinsBase):
 
 ## Enum Convention
 
-All enums in `app/core/enums.py` (project-wide) or the domain's `enums.py` if domain-specific. Use `StrEnum`:
+All enums in `app/core/enums.py` (project-wide) or the domain's `enums.py` if domain-specific, never inline in `schemas.py` or `models.py`: other modules could not import the enum without pulling in the whole file. Use `StrEnum`:
 
 ```python
 from enum import StrEnum
@@ -258,21 +258,4 @@ Does app.core.exceptions already express this error?
   NO → raise a specific exception from the service; router MUST catch it manually
 ```
 
----
-
-## Anti-Patterns
-
-| Pattern | Why It Fails |
-|---|---|
-| `raise HTTPException(...)` in service | Couples business logic to HTTP — untestable without HTTP layer |
-| Business logic in router (`if`/`else`) | Violates thin-controller rule |
-| Direct DB access in router | Repository is the only DB layer |
-| Enums inline in `schemas.py` or `models.py` | Hard to import without pulling the whole module |
-| `from fastapi import ...` in service | Makes service framework-dependent |
-| `DELETE` without `response_class=Response` | FastAPI tries to serialize `None` and may 500 |
-| `POST` returning 200 | Use 201 to signal resource creation |
-
-## Common Mistakes
-
-- **Forgetting `response_class=Response` on DELETE**: Without it FastAPI tries to serialize `None` and may 500.
-- **Using `Exception` base for cross-cutting errors**: Prefer `core/exceptions.py` — routers already map those exceptions to `HTTPException` (there is no global exception handler in `app/main.py`).
+There is no global exception handler in `app/main.py`: a route turns every domain exception into `HTTPException` itself.

@@ -19,7 +19,9 @@ Rules for writing production-quality Python in this codebase. Every rule reflect
 
 Type every public function, method, and class attribute. Types are documentation the toolchain can verify.
 
-**Never use `Any`** unless the value is genuinely unconstrained. Reaching for `Any` means you don't know the type — stop and find it. `Any` silently disables type checking for everything it touches.
+Do not write `Any`: mypy runs with `disallow_any_explicit`, so CI rejects it. Find the real type; if the value really can be anything, use `object` and narrow it.
+
+Always parametrize containers: `list[str]`, `dict[str, int]`, never bare `list` or `dict`.
 
 ```python
 class GenreService:
@@ -104,11 +106,11 @@ Concrete repositories are not written against a hand-made ABC — they extend `B
 
 **Why ABC over Protocol:**
 - Nominal inheritance makes the contract explicit and IDE-navigable
-- `TypeError` fires at class definition if an abstract method is missing — fail-fast
+- `TypeError` fires when the class is instantiated if an abstract method is missing
 - Easier to mock in tests (subclass, implement the methods you need)
 - Supports the template method pattern (partial implementations with `super()`)
 
-**Use ABC when:** defining a shared contract for multiple concrete implementations (repositories, integrations, external service clients).
+**Use ABC when:** defining a shared contract for multiple concrete implementations (integrations, external service clients). Repositories extend `BaseRepositoryImpl` instead.
 
 ---
 
@@ -335,17 +337,6 @@ Every function belongs somewhere specific:
 
 ---
 
-## Type Hints Checklist
-
-Incremental adoption checklist:
-- [ ] All function parameters annotated
-- [ ] All return types annotated
-- [ ] Class attributes annotated in `__init__`
-- [ ] No bare `list` / `dict` — always parametrize: `list[str]`, `dict[str, int]`
-- [ ] `Any` only where third-party types are genuinely unavailable
-
----
-
 ## Architecture Principles
 
 Priority order — apply the first applicable rule:
@@ -356,26 +347,3 @@ Priority order — apply the first applicable rule:
 4. **DRY** — wait for the third repetition before abstracting
 5. **Encapsulation** — hide internal state (`_` prefix), expose behaviour
 6. **Fail Fast** — validate at boundaries, never swallow errors
-
----
-
-## Red Flags — STOP
-
-| About to… | Rule to apply |
-|---|---|
-| Type `Any` because "the shape is complex" | Type Hints — find the real type |
-| Define a new interface without inheriting `ABC` | Abstract Classes — nominal typing required |
-| Pass `dict` to a method whose shape is known | Model-First Data |
-| Use a bare `str` for a fixed set of values | Enumerate Known Values — use `StrEnum` |
-| Put `time.sleep()` inside `async def` | Async vs Sync — use `asyncio.sleep()` |
-| Call `requests.get()` or blocking I/O inside `async def` | Async vs Sync — use an async client |
-| Use `Session` (sync) instead of `AsyncSession` | Async vs Sync — always async in FastAPI |
-| Instantiate `Repository` or service inside a class | Dependency Injection — inject via constructor |
-| Write `except Exception: pass` | Fail Fast — never swallow errors |
-| Create `utils.py` / `helpers.py` | No Utils Modules — find the right home |
-| Put private methods before `__init__` or public methods | Class Layout — public API first |
-| Embed a magic number inside a method body | Class Layout — module-level constants go above the class |
-| Log sensitive user data (email, name, payload) | Fail Fast — log opaque IDs only |
-| Add a comment that narrates what the next line does | Self-Documenting Code — rename instead |
-| Use bare `list` / `dict` in a type annotation | Type Hints Checklist — always parametrize: `list[str]`, `dict[str, int]` |
-| Write `type X = ...` syntax | Type Aliases — use `TypeAlias` (`type X = ...` is Python 3.12+ new syntax — avoid for consistency) |

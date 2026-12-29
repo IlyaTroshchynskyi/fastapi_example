@@ -61,7 +61,7 @@ Add extra domain fields (e.g. `org_id: UUID`) only when the agent genuinely must
 
 ## Tools — service injection via closure
 
-LangGraph has no runtime dependency context. Inject services at graph-build time via closure:
+This project injects services through a closure when the graph is built. The service holds the request's DB session, so the graph is built per request too. (LangGraph can also pass dependencies at run time through `context_schema`; do not mix the two.)
 
 ```python
 # app/apps/<domain>/agents/<name>/tools.py
@@ -345,7 +345,7 @@ fake_chat_model.responses = [
 | `agent.invoke(...)` (sync) in an async route | Blocks the event loop; always use `await agent.ainvoke(...)` |
 | Accessing `AsyncSession` directly from a tool | Tools call services only — repos are the DB layer |
 | Building the graph inside the route handler | Breaks DI; build in the `build_<name>_agent_for_request` dependency |
-| Storing `CompiledStateGraph` as a singleton | Not thread-safe across requests; build per request |
+| Storing `CompiledStateGraph` as a singleton | Its tools hold one request's service and DB session; build per request |
 | System prompt stored in state `messages` | Prepend `SystemMessage` inside `call_model` each turn instead |
 | Calling a real LLM in tests | Use the `fake_chat_model` fixture — a `FakeMessagesListChatModel` subclass that accepts `bind_tools` (see Testing) |
 
